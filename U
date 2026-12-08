@@ -1,0 +1,375 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "Miner"
+include(":app")build.gradle.kts (في جذر المشروع)2.plugins {
+    id("com.android.application") version "8.5.2" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.20ialapp/build.gradle.kts4.plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.example.miner"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.example.miner"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.activity:activity-compose:1.9.0")
+    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+}app/src/main/AndroidManifest.xml5.<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="true"
+        android:label="Miner"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Miner">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Miner">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+</manifest>app/src/main/res/values/themes.xml6.<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Miner" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#121417</item>
+        <item name="android:windowBackground">#121417</item>
+    </style>
+</resources>app/src/main/java/com/example/miner/MainActivity.kt7.package com.example.miner
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.pow
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF121417)) {
+                    MinerGame()
+                }
+            }
+        }
+    }
+}
+
+private data class Save(
+    val ore: Double = 0.0,
+    val rockMaxHp: Long = 10,
+    val rockHp: Long = 10,
+    val pickaxe: Int = 1,
+    val miners: Int = 0,
+    val total: Long = 0
+) {
+    val tapDamage: Long get() = pickaxe.toLong()
+    val perSecond: Double get() = miners * 1.0
+    val pickaxeCost: Long get() = (15.0 * 1.55.pow(pickaxe - 1)).toLong()
+    val minerCost: Long get() = (50.0 * 1.7.pow(miners)).toLong()
+}
+
+@Composable
+private fun MinerGame() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("miner", Context.MODE_PRIVATE) }
+
+    var s by remember {
+        mutableStateOf(
+            Save(
+                ore = prefs.getFloat("ore", 0f).toDouble(),
+                rockMaxHp = prefs.getLong("rockMaxHp", 10),
+                rockHp = prefs.getLong("rockHp", 10),
+                pickaxe = prefs.getInt("pickaxe", 1),
+                miners = prefs.getInt("miners", 0),
+                total = prefs.getLong("total", 0)
+            )
+        )
+    }
+
+    LaunchedEffect(s) {
+        prefs.edit()
+            .putFloat("ore", s.ore.toFloat())
+            .putLong("rockMaxHp", s.rockMaxHp)
+            .putLong("rockHp", s.rockHp)
+            .putInt("pickaxe", s.pickaxe)
+            .putInt("miners", s.miners)
+            .putLong("total", s.total)
+            .apply()
+    }
+
+    LaunchedEffect(Unit) {
+        var last = System.currentTimeMillis()
+        while (true) {
+            delay(100)
+            val now = System.currentTimeMillis()
+            val gained = s.perSecond * (now - last) / 1000.0
+            last = now
+            if (gained > 0) {
+                s = s.copy(ore = s.ore + gained, total = s.total + gained.toLong())
+            }
+        }
+    }
+
+    fun mine() {
+        val damage = s.tapDamage
+        var ore = s.ore + damage
+        var hp = s.rockHp - damage
+        var maxHp = s.rockMaxHp
+        var bonus = 0L
+        if (hp <= 0) {
+            bonus = maxHp / 2
+            ore += bonus
+            maxHp = (maxHp * 1.4).toLong() + 1
+            hp = maxHp
+        }
+        s = s.copy(
+            ore = ore,
+            rockHp = hp,
+            rockMaxHp = maxHp,
+            total = s.total + damage + bonus
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("خام", color = Color(0xFF9AA4B2), fontSize = 14.sp)
+        Text(
+            text = s.ore.toLong().toString(),
+            color = Color(0xFFFFC857),
+            fontSize = 40.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = if (s.perSecond > 0) "+${s.perSecond.toInt()} في الثانية" else "بتضرب بإيدك",
+            color = Color(0xFF6C7789),
+            fontSize = 13.sp
+        )
+
+        Spacer(Modifier.height(28.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .background(Color(0xFF2A2F38), RoundedCornerShape(20.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("صخرة", color = Color(0xFFE6E9EF), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text("${s.rockHp} / ${s.rockMaxHp}", color = Color(0xFF9AA4B2), fontSize = 14.sp)
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .width(180.dp)
+                        .height(12.dp)
+                        .background(Color(0xFF1B1F25), RoundedCornerShape(6.dp))
+                ) {
+                    val fraction = (s.rockHp.toFloat() / s.rockMaxHp.toFloat()).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .background(Color(0xFF4CAF7D), RoundedCornerShape(6.dp))
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        Button(
+            onClick = { mine() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3E7BFA))
+        ) {
+            Text("اضرب! (-${s.tapDamage})", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(Modifier.height(22.dp))
+
+        UpgradeRow(
+            title = "فأس أقوى",
+            subtitle = "ضربة ${s.tapDamage + 1}",
+            cost = s.pickaxeCost,
+            ore = s.ore,
+            onClick = {
+                if (s.ore >= s.pickaxeCost) {
+                    s = s.copy(ore = s.ore - s.pickaxeCost, pickaxe = s.pickaxe + 1)
+                }
+            }
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        UpgradeRow(
+            title = "عامل تعدين",
+            subtitle = "يضيف 1 في الثانية",
+            cost = s.minerCost,
+            ore = s.ore,
+            onClick = {
+                if (s.ore >= s.minerCost) {
+                    s = s.copy(ore = s.ore - s.minerCost, miners = s.miners + 1)
+                }
+            }
+        )
+
+        Spacer(Modifier.weight(1f))
+
+        Text(
+            text = "إجمالي ما عدّنته: ${s.total}",
+            color = Color(0xFF6C7789),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center
+        )
+        TextButton(onClick = { s = Save() }) {
+            Text("إعادة من الأول", color = Color(0xFF6C7789), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun UpgradeRow(
+    title: String,
+    subtitle: String,
+    cost: Long,
+    ore: Double,
+    onClick: () -> Unit
+) {
+    val canAfford = ore >= cost
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1F25))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = Color(0xFFE6E9EF), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(subtitle, color = Color(0xFF6C7789), fontSize = 12.sp)
+                Text("السعر: $cost", color = Color(0xFFFFC857), fontSize = 12.sp)
+            }
+            Button(
+                onClick = onClick,
+                enabled = canAfford,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF4CAF7D),
+                    disabledContainerColor = Color(0xFF2A2F38)
+                )
+            ) {
+                Text(if (canAfford) "اشتري" else "مش كفاية", fontSize = 13.sp)
+            }
+        }
+    }
+}.github/workflows/build.yml8.name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        wit
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: miner-debug-apk
+          path: app/build/outputs/apk/debug/*.apkالخطوات على الموبايل: اعمل حساب GitHub، اعمل Repository جديد فاضي، وبعدها من زرار Add file واختار Create new file واكتب المسار بالظبط زي ما مكتوب فوق (مثلًا app/build.gradle.kts) والصق المحتوى. لما ترفع الملف الأخير البناء يبدأ لوحده.تستنى دقيقتين تقريبًا، تدخل تبويب Actions وتلاقي آخر بناء أخضر، تنزل منه ملف miner-debug-apk، تفك الضغط وتثبّت الـ APK (الموبايل هيحذرك إن التطبيق من مصدر غير معروف، اسمح له).لو ظهر أي خطأ أحمر في Actions ابعتلي اسم الخطأ وأنا أصلحه.
